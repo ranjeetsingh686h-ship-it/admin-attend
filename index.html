@@ -462,6 +462,165 @@
     *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
   }
 
+
+  /* ===== FINAL RESPONSIVE POLISH (visual-only; app logic untouched) ===== */
+  :root{
+    --ui-blue:#245fdb;
+    --ui-ink:#17243b;
+    --ui-line:#e7ecf4;
+    --ui-soft:#f5f8fd;
+  }
+  body{background:#f4f7fb;color:var(--ui-ink)}
+  .topbar{
+    min-height:72px;
+    background:rgba(255,255,255,.94);
+    border-bottom:1px solid var(--ui-line);
+    box-shadow:0 5px 22px rgba(26,48,84,.055);
+  }
+  .topbar .brand-logo{
+    width:42px;height:42px;border-radius:14px;
+    box-shadow:0 6px 15px rgba(37,99,235,.16);
+  }
+  .topbar h1{font-size:clamp(17px,2vw,21px);letter-spacing:-.035em}
+  .topbar .sub{margin-top:2px}
+  .page{padding-top:clamp(16px,2.5vw,30px);padding-bottom:40px}
+  .section-title{
+    display:flex;align-items:center;gap:10px;
+    color:#203858;font-size:clamp(15px,1.5vw,18px);
+    margin:27px 2px 13px;letter-spacing:-.025em;
+  }
+  .section-title:before{
+    content:"";width:4px;height:19px;border-radius:8px;
+    background:linear-gradient(180deg,#4385ff,#1d4fc4);flex:0 0 auto;
+  }
+  .card,.stat-card,.emp-card,.site-stat,.site-row{
+    border-color:#e7ecf4;
+    box-shadow:0 5px 18px rgba(25,45,78,.045);
+  }
+  .card{border-radius:20px}
+  .card:hover{border-color:#dce5f3;box-shadow:0 12px 28px rgba(25,45,78,.075)}
+  .stat-card{border-radius:19px}
+  .emp-card{border-radius:17px}
+  .btn{border-radius:13px;font-weight:750}
+  .btn-primary{background:linear-gradient(135deg,#347cf5,#2458d5)}
+  .input-wrap,.field input,.field select,.field textarea,
+  input:not([type=checkbox]):not([type=radio]),select,textarea{
+    border-radius:12px;
+  }
+  .bottom-nav{scrollbar-width:thin;scrollbar-color:#c8d4e7 transparent}
+  .nav-item{letter-spacing:-.01em}
+  .nav-item.active{font-weight:800}
+  .nav-item.active .nav-icon-bg{box-shadow:inset 0 0 0 1px rgba(37,99,235,.06)}
+  .fab{box-shadow:0 10px 25px rgba(37,99,235,.24)}
+  .sheet{border:1px solid rgba(224,231,242,.9)}
+  .month-bar,.att-summary-row{border-color:#e7ecf4}
+  .table th{position:sticky;top:0;z-index:1}
+  .table tr:hover td{background:#f7faff}
+  .site-stat,.site-row{border-radius:16px}
+  .site-tabs button{min-height:40px}
+  .creator-credit{opacity:.9}
+
+  /* Large phones: horizontally scrollable navigation keeps all 8 destinations usable. */
+  @media(max-width:719px){
+    #app{padding-bottom:calc(96px + var(--safe-bottom))}
+    .topbar{
+      min-height:66px;padding-left:14px;padding-right:14px;
+      gap:9px;position:sticky;top:0;
+    }
+    .topbar .brand-logo{width:38px;height:38px;border-radius:12px}
+    .topbar .icon-btn{width:40px;height:40px;border-radius:13px}
+    .page{padding:16px 13px calc(34px + var(--safe-bottom))}
+    .section-title{margin-top:22px;margin-bottom:12px}
+    .card{padding:15px;border-radius:17px}
+    .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .stat-card{min-height:118px;padding:13px}
+    .stat-card .val{font-size:clamp(19px,5.2vw,24px)}
+    .bottom-nav{
+      left:8px;right:8px;bottom:max(7px,var(--safe-bottom));
+      width:auto;height:72px;max-height:calc(78px + var(--safe-bottom));
+      display:flex;flex-direction:row;justify-content:flex-start;align-items:stretch;
+      gap:2px;padding:6px 7px max(6px,var(--safe-bottom));
+      overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
+      -webkit-overflow-scrolling:touch;scrollbar-width:none;
+      border:1px solid rgba(222,230,242,.95);border-radius:21px;
+      background:rgba(255,255,255,.97);
+      box-shadow:0 10px 32px rgba(24,43,76,.15);
+    }
+    .bottom-nav::-webkit-scrollbar{display:none}
+    .bottom-nav:before{display:none}
+    .nav-item{
+      flex:0 0 68px;width:68px;min-width:68px;height:100%;
+      display:flex;flex-direction:column;justify-content:center;align-items:center;
+      gap:4px;padding:4px 2px;border-radius:14px;
+      font-size:10px;line-height:1.1;white-space:nowrap;
+    }
+    .nav-item .nav-icon-bg{width:38px;height:29px;border-radius:11px}
+    .nav-item svg{width:20px;height:20px}
+    .nav-item.active{background:#f0f5ff;color:#215bd0}
+    .nav-item.active .nav-icon-bg{background:#e2ecff}
+    .fab{right:15px;bottom:calc(91px + var(--safe-bottom));z-index:36}
+    .creator-credit{display:none}
+    .overlay{padding:0;align-items:flex-end}
+    .sheet{width:100%;max-width:100%;max-height: min(90svh,850px);border-radius:23px 23px 0 0}
+    .table{min-width:640px}
+    .card:has(.table){padding:12px;overflow-x:auto}
+    .table th,.table td{white-space:nowrap}
+    .row,.row-between{align-items:flex-start}
+    .row>.btn,.row-between>.btn{flex-shrink:0}
+    .site-hero .btn{width:100%}
+  }
+
+  /* Compact phones */
+  @media(max-width:390px){
+    .page{padding-left:10px;padding-right:10px}
+    .topbar{padding-left:10px;padding-right:10px}
+    .topbar h1{font-size:16px}
+    .topbar .sub{font-size:10px}
+    .bottom-nav{left:5px;right:5px;gap:0;padding-left:4px;padding-right:4px}
+    .nav-item{flex-basis:64px;min-width:64px;font-size:9px}
+    .stat-card{padding:11px;min-height:108px}
+    .stat-card .icon{width:34px;height:34px}
+    .card{padding:12px}
+    .btn{padding-left:11px;padding-right:11px}
+  }
+
+  /* Tablets: persistent compact rail, balanced content width */
+  @media(min-width:720px) and (max-width:1100px){
+    #app{padding-left:220px}
+    .bottom-nav{width:220px;padding:22px 12px}
+    .nav-item{min-height:50px;font-size:12px}
+    .topbar{padding-left:24px;padding-right:24px}
+    .page{padding:24px 22px 42px}
+    .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .site-layout{grid-template-columns:1fr}
+  }
+
+  /* Desktop / wide displays */
+  @media(min-width:1101px){
+    #app{padding-left:264px}
+    .bottom-nav{width:264px;padding:28px 18px}
+    .topbar{padding-left:clamp(26px,3vw,54px);padding-right:clamp(26px,3vw,54px)}
+    .page{max-width:1540px;padding-left:clamp(28px,3vw,52px);padding-right:clamp(28px,3vw,52px)}
+  }
+
+  /* Landscape phones and reduced-height screens */
+  @media(max-width:900px) and (orientation:landscape){
+    .bottom-nav{height:58px;bottom:5px}
+    .nav-item{flex-direction:row;flex-basis:104px;min-width:104px;gap:8px}
+    .nav-item .nav-icon-bg{width:30px;height:30px}
+    #app{padding-bottom:76px}
+    .fab{bottom:72px}
+  }
+
+  /* Accessible touch targets and no accidental horizontal page overflow */
+  @media(hover:none){
+    .btn,.icon-btn,.nav-item,.chip,.att-btn{min-height:44px}
+    .card:hover,.emp-card:hover{transform:none}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .card,.btn,.nav-item,.emp-card{transition:none!important}
+  }
+
 </style>
 </head>
 <body>
@@ -488,9 +647,6 @@
     </div>
     <button id="loginBtn" class="btn btn-primary btn-block">Sign In</button>
     <div id="loginError" class="error-text"></div>
-    <div class="small muted" style="text-align:center;margin-top:10px">
-      First login: <b>admin</b> / <b>admin123</b>. Password change is required immediately before opening the admin panel.
-    </div>
   </div>
 </div>
 
