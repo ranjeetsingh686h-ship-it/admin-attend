@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#2563EB" />
 <title>Workforce Admin</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
@@ -1760,6 +1761,34 @@ async function downloadDoc(url, name){
   } catch(e){ showError(e.message || "Download failed"); }
 }
 
+
+function formatAttendanceAuditTime(value){
+  if(!value) return '';
+  const d = new Date(value);
+  if(Number.isNaN(d.getTime())) return esc(value);
+  return esc(d.toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}));
+}
+function attendanceAuditActor(audit, fallbackName=null){
+  if(!audit) return fallbackName ? `By ${esc(fallbackName)}` : 'Not available';
+  const type=String(audit.actor_type||'').toLowerCase();
+  if(type==='admin' || String(audit.actor_name||'').toLowerCase()==='by admin') return 'By Admin';
+  if(audit.actor_name) return `By ${esc(String(audit.actor_name).replace(/^by\s+/i,''))}`;
+  if(fallbackName) return `By ${esc(fallbackName)}`;
+  return 'Not available';
+}
+function attendanceAuditHtml(r){
+  // The attendance table stores the supervisor marker; the audit table stores
+  // the actor for admin actions and the actor responsible for the latest edit.
+  const markedName = r.marked_by_supervisor_name || r.marked_by_name || r.created_by_name || r.marked_by || null;
+  const markedAudit = r.audit_first || r.audit_latest || null;
+  const latestAudit = r.audit_latest || null;
+  const marked = markedName ? `By ${esc(markedName)}` : attendanceAuditActor(markedAudit);
+  const changed = attendanceAuditActor(latestAudit, markedName);
+  const markedTime = r.marked_at || r.created_at || (markedAudit && markedAudit.changed_at) || null;
+  const changedTime = (latestAudit && latestAudit.changed_at) || r.updated_at || r.modified_at || null;
+  return `<div class="small muted" style="margin-top:5px;line-height:1.5"><div><b>Marked:</b> ${marked}${markedTime ? ' · '+formatAttendanceAuditTime(markedTime) : ''}</div><div><b>Last changed:</b> ${changed}${changedTime ? ' · '+formatAttendanceAuditTime(changedTime) : ''}</div></div>`;
+}
+
 /* ============================================================
    EMPLOYEE ATTENDANCE
    ============================================================ */
@@ -1774,8 +1803,33 @@ async function loadEmployeeAttendance(empId){
     .order("attendance_date", { ascending: true });
   if(error){ list.innerHTML = emptyState("Could not load attendance", error.message); return; }
 
+  // Load audit history for this employee/month as well as attendance rows.
+  // The latest audit event supplies Last changed; the earliest supplies the
+  // original marker when attendance.marked_by_supervisor_name is not set.
+  let auditRows = [];
+  try {
+    const { data: auditData, error: auditError } = await sb.from("attendance_audit")
+      .select("attendance_date,actor_type,actor_id,actor_name,action,changed_at")
+      .eq("employee_id", empId)
+      .gte("attendance_date", monthStart)
+      .lte("attendance_date", monthEnd)
+      .order("changed_at", { ascending: true });
+    if (auditError) throw auditError;
+    auditRows = auditData || [];
+  } catch (auditError) {
+    console.warn("Attendance audit details could not be loaded:", auditError);
+  }
+
+  const auditByDate = {};
+  auditRows.forEach(a => {
+    if (!auditByDate[a.attendance_date]) auditByDate[a.attendance_date] = { audit_first: a, audit_latest: a };
+    else auditByDate[a.attendance_date].audit_latest = a;
+  });
+
   const map = {};
-  (data||[]).forEach(r => { map[r.attendance_date] = r; });
+  (data||[]).forEach(r => {
+    map[r.attendance_date] = { ...r, ...(auditByDate[r.attendance_date] || {}) };
+  });
   state.attendanceMap = map;
   state.attendanceEmployeeId = empId;
 
@@ -1819,7 +1873,7 @@ async function loadEmployeeAttendance(empId){
           ${attBtn("P_P","2×",iso,status)}
           ${attBtn("P_HALF","1.5",iso,status)}
         </div>
-        <div class="adv-amt">${ot?("OT "+ot+"h"):""}${adv?(" · ₹"+adv):""}</div>
+        <div class="adv-amt">${ot?("OT "+ot+"h"):""}${adv?(" · ₹"+adv):""}</div>${rec?attendanceAuditHtml(rec):""}
         <button class="adv-add" title="Edit overtime / advance / notes" onclick="openAttendanceDetail('${iso}')">+</button>
       </div>
     `;
@@ -1865,7 +1919,7 @@ function openAttendanceDetail(iso){
   const rec = state.attendanceMap[iso] || {};
   openSheet(`
     <div class="sheet-head"><h3>${fmtDateFull(iso)}</h3><button class="close-x" onclick="closeModal()">×</button></div>
-    <div class="field"><label>Status</label><div class="input-wrap">
+    ${rec.id?attendanceAuditHtml(rec):""}<div class="field"><label>Status</label><div class="input-wrap">
       <select id="ad_status">
         <option value="">— None —</option>
         <option value="P" ${rec.status==='P'?'selected':''}>Present</option>
@@ -2312,12 +2366,69 @@ body{margin:0;padding:32px 14px;background:#eef2f7;font-family:Arial,Helvetica,s
 </html>`;
 }
 
-function openSlipPreview(html){
-  const w = window.open("", "_blank", "noopener");
-  if(!w){ showError("Popup blocked — please allow popups"); return; }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+/* In-page PDF preview, native sharing and direct download. */
+let __activePdfBlob = null, __activePdfName = "statement.pdf", __activePdfHtml = "";
+function openSlipPreview(html, fileName = "statement.pdf") {
+  __activePdfHtml = html;
+  __activePdfName = (fileName || "statement.pdf").replace(/[^\w.-]+/g, "_");
+  let modal = document.getElementById("pdfActionModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "pdfActionModal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:12px";
+    modal.innerHTML = `<section style="background:#fff;width:min(980px,100%);height:min(94vh,900px);border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 70px #0005"><header style="padding:13px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong style="flex:1;color:#172033">Document preview</strong><button type="button" id="pdfShareBtn" style="border:0;border-radius:9px;padding:10px 14px;background:#2563eb;color:white;font-weight:700">Share PDF</button><button type="button" id="pdfDownloadBtn" style="border:0;border-radius:9px;padding:10px 14px;background:#0f766e;color:white;font-weight:700">Download PDF</button><button type="button" id="pdfCloseBtn" style="border:1px solid #cbd5e1;border-radius:9px;padding:10px 14px;background:#f8fafc;color:#334155;font-weight:700">Close</button></header><div id="pdfStatus" style="padding:7px 16px;font:12px Arial;color:#64748b">Preview ready.</div><iframe id="pdfPreviewFrame" title="Document preview" style="border:0;flex:1;width:100%;background:#eef2f7"></iframe></section>`;
+    document.body.appendChild(modal);
+    modal.querySelector("#pdfCloseBtn").onclick = () => modal.remove();
+    modal.querySelector("#pdfDownloadBtn").onclick = downloadActivePDF;
+    modal.querySelector("#pdfShareBtn").onclick = shareActivePDF;
+    modal.addEventListener("click", e => { if (e.target === modal) modal.remove(); });
+  }
+  modal.querySelector("#pdfStatus").textContent = "Preview ready. Choose Share PDF or Download PDF.";
+  modal.querySelector("#pdfPreviewFrame").srcdoc = html;
+  __activePdfBlob = null;
+}
+async function createActivePDF() {
+  if (__activePdfBlob) return __activePdfBlob;
+  if (typeof html2pdf === "undefined") throw new Error("PDF engine did not load. Check your internet connection and try again.");
+  const parsed = new DOMParser().parseFromString(__activePdfHtml, "text/html");
+  const sheet = parsed.querySelector(".sheet") || parsed.body;
+  const stage = document.createElement("div");
+  stage.style.cssText = "position:fixed;left:-12000px;top:0;width:794px;background:#fff";
+  const style = document.createElement("style");
+  style.textContent = [...parsed.querySelectorAll("style")].map(x => x.textContent).join("\n") + "\n*{font-family:Arial,Helvetica,sans-serif!important;box-sizing:border-box}.sheet{width:794px!important;max-width:none!important;margin:0!important;box-shadow:none!important}";
+  stage.appendChild(style);
+  stage.appendChild(sheet.cloneNode(true));
+  document.body.appendChild(stage);
+  try {
+    await Promise.all([...stage.querySelectorAll("img")].map(img => img.complete ? Promise.resolve() : new Promise(resolve => { img.onload=resolve; img.onerror=resolve; setTimeout(resolve,5000); })));
+    __activePdfBlob = await html2pdf().set({margin:[8,8,8,8],image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,allowTaint:false,backgroundColor:"#ffffff",logging:false},jsPDF:{unit:"mm",format:"a4",orientation:"portrait",compress:true},pagebreak:{mode:["css","legacy"]}}).from(stage).outputPdf("blob");
+    if (!__activePdfBlob || __activePdfBlob.size < 500 || __activePdfBlob.type !== "application/pdf") { __activePdfBlob=null; throw new Error("Generated PDF is invalid. Please try again."); }
+    return __activePdfBlob;
+  } finally { stage.remove(); }
+}
+async function downloadActivePDF() {
+  const status=document.getElementById("pdfStatus");
+  try {
+    if(status)status.textContent="Generating PDF…";
+    const blob=await createActivePDF(),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download=__activePdfName;a.style.display="none";document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if(status)status.textContent="PDF download started.";
+  } catch(e) { if(status)status.textContent=e.message||"PDF generation failed."; if(typeof showError==="function")showError(e.message||"PDF generation failed");else alert(e.message||"PDF generation failed"); }
+}
+async function shareActivePDF() {
+  const status=document.getElementById("pdfStatus");
+  try {
+    if(status)status.textContent="Preparing PDF for sharing…";
+    const blob=await createActivePDF(),file=new File([blob],__activePdfName,{type:"application/pdf"});
+    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})) {
+      await navigator.share({title:__activePdfName.replace(/\.pdf$/i,""),files:[file]});
+      if(status)status.textContent="Share menu opened.";
+    } else {
+      if(status)status.textContent="File sharing is not supported here. Download the PDF and attach it in your app.";
+      await downloadActivePDF();
+    }
+  } catch(e) { if(e.name==="AbortError"){if(status)status.textContent="Sharing cancelled.";return;} if(status)status.textContent=e.message||"Could not share PDF."; if(typeof showError==="function")showError(e.message||"Could not share PDF"); }
 }
 
 /* ============================================================
@@ -2624,8 +2735,8 @@ async function downloadPayrollStatement(empId){
       slipType: "SALARY STATEMENT",
       note: "This statement includes current month summary and finalized payroll history. Contact HR for any clarification."
     });
-    openSlipPreview(html);
-    showSuccess("Statement opened — use Save as PDF");
+    openSlipPreview(html, `salary-statement-${String(emp.full_name||"employee").replace(/[^a-z0-9]+/gi,"_")}.pdf`);
+    showSuccess("Statement ready — share or download the PDF.");
   } catch(e) { showError(e.message || "Could not generate statement"); }
 }
 
@@ -2684,8 +2795,8 @@ async function downloadSalarySlip(payrollId, empId){
       slipType: "SALARY SLIP",
       note: "This is a computer-generated salary slip. No physical signature is required."
     });
-    openSlipPreview(html);
-    showSuccess("Slip opened — use Save as PDF");
+    openSlipPreview(html, `salary-slip-${String(emp.full_name||"employee").replace(/[^a-z0-9]+/gi,"_")}.pdf`);
+    showSuccess("Salary slip ready — share or download the PDF.");
   } catch(e) { showError(e.message || "Could not generate slip"); }
 }
 
@@ -3323,10 +3434,10 @@ function drawProjectSites(container){
                 <div class="bold">${esc(s.site_name)}</div>
                 <div class="meta">${esc(s.address||"No address added")} · ${Number(s.employee_count||0)} active employees</div>
                 <div class="row" style="gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn btn-primary btn-sm" onclick="openAddEmployeeModal(null,'${s.id}')">＋ Add employee to this site</button><button class="btn btn-outline btn-sm" onclick="openSiteAttendance('${s.id}')">Today's attendance</button></div>
-                <div class="field" style="margin:9px 0 0"><label>Assigned supervisor</label><div class="input-wrap"><select class="site-select" id="siteSupervisor_${s.id}"><option value="">No supervisor assigned</option>${supervisors.map(v=>`<option value="${esc(v.id)}" ${current?.id===v.id?'selected':''}>${esc(v.full_name)} · @${esc(v.username)}${v.is_active?'':' (inactive)'}</option>`).join("")}</select></div></div>
-                <div class="row" style="gap:7px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-primary btn-sm" onclick="saveSiteSupervisor('${s.id}')">Save supervisor</button>${current?`<button class="btn btn-outline btn-sm" onclick="removeSiteSupervisor('${current.id}')">Remove supervisor</button>`:''}</div>
+                <div class="field" style="margin:9px 0 0"><label>Assigned supervisors (select multiple)</label><div class="site-supervisor-checks">${supervisors.filter(v=>v.is_active).map(v=>`<label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input type="checkbox" class="siteSupervisorCheck" data-site="${s.id}" value="${esc(v.id)}" ${v.project_site_id===s.id?'checked':''}><span>${esc(v.full_name)} · @${esc(v.username)}</span></label>`).join("") || '<span class="muted small">Create an active supervisor account first.</span>'}</div></div>
+                 <div class="row" style="gap:7px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-primary btn-sm" onclick="saveSiteSupervisors('${s.id}')">Save supervisors</button><button class="btn btn-outline btn-sm" onclick="deleteProjectSite('${s.id}','${esc(s.site_name)}')">Delete project site permanently</button></div>
               </div>
-              <span class="pill ${s.is_active?'pill-green':'pill-gray'}">${s.is_active?'Active':'Inactive'}</span>
+              <span class="pill ${((s.account_status|| (s.is_active?'active':'inactive'))==='active')?'pill-green':((s.account_status||'')==='terminated'?'pill-red':'pill-gray')}">${esc(s.account_status|| (s.is_active?'Active':'Inactive'))}</span>
             </div>`;
           }).join("") : '<div class="site-empty">No project sites created yet.</div>'}</div>
         </div>
@@ -3339,7 +3450,7 @@ function drawProjectSites(container){
                 <div class="bold">${esc(s.full_name)} <span class="muted small">· @${esc(s.username)}</span></div>
                 <div class="meta">${esc(s.project_site_name||"Unknown site")}${s.phone?' · '+esc(s.phone):''}</div>
               </div>
-              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px"><span class="pill ${s.is_active?'pill-green':'pill-gray'}">${s.is_active?'Active':'Inactive'}</span>${s.is_active?`<button class="btn btn-outline btn-sm" onclick="openSupervisorPasswordReset('${s.id}','${esc(s.full_name).replace(/'/g, '&#39;')}')">Reset password</button><button class="btn btn-red btn-sm" onclick="deleteSupervisor('${s.id}','${esc(s.full_name).replace(/'/g, '&#39;')}')">Delete</button>`:''}</div>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px"><span class="pill ${((s.account_status|| (s.is_active?'active':'inactive'))==='active')?'pill-green':((s.account_status||'')==='terminated'?'pill-red':'pill-gray')}">${esc(s.account_status|| (s.is_active?'Active':'Inactive'))}</span>${s.is_active?`<button class="btn btn-outline btn-sm" onclick="openSupervisorPasswordReset('${s.id}','${esc(s.full_name).replace(/'/g, '&#39;')}')">Reset password</button>`:''}<button class="btn btn-outline btn-sm" onclick="setSupervisorState('${s.id}','${(s.account_status|| (s.is_active?'active':'inactive'))==='active'?'blocked':'active'}')">${(s.account_status|| (s.is_active?'active':'inactive'))==='active'?'Block / inactive':'Activate'}</button>${(s.account_status||'')==='terminated'?'':`<button class="btn btn-outline btn-sm" onclick="setSupervisorState('${s.id}','terminated')">Terminate</button>`}<button class="btn btn-red btn-sm" onclick="deleteSupervisor('${s.id}','${esc(s.full_name).replace(/'/g, '&#39;')}')">Delete permanently</button></div>
             </div>`).join("") : '<div class="site-empty">No supervisor accounts created yet.</div>'}</div>
         </div>
       </div>
@@ -3458,27 +3569,31 @@ async function removeSiteSupervisor(supervisorId){
 }
 
 async function deleteEmployee(employeeId, fullName){
-  const confirmed = confirm(`Delete employee "${fullName}"? Their login will be disabled and they will be marked terminated. Attendance, salary, advance and payroll history will be kept. This action cannot be undone from this screen.`);
+  const confirmed = confirm(`PERMANENTLY DELETE "${fullName}"? This removes the employee from the database and permanently deletes all linked attendance, leave, payroll, salary, advance and other employee records. The employee will NOT appear under Terminated. This cannot be undone.`);
   if(!confirmed) return;
-  const typed = prompt(`To confirm, type DELETE for ${fullName}:`);
+  const typed = prompt(`Type DELETE to permanently remove ${fullName} and all related records:`);
   if(typed !== 'DELETE') { if(typed !== null) showError('Deletion cancelled: confirmation text did not match.'); return; }
   try{
-    const {error}=await sb.rpc('rpc_admin_delete_employee',{
+    const {data,error}=await sb.rpc('rpc_admin_delete_employee',{
       p_organization_id:state.admin.organization_id,
       p_employee_id:employeeId
     });
     if(error) throw error;
-    showSuccess('Employee deactivated. Historical records were preserved.');
+    // Remove stale client-side copies immediately; a hard-deleted employee is
+    // never represented as terminated/inactive in the UI.
+    if(Array.isArray(state.employees)) state.employees=state.employees.filter(e=>String(e.id)!==String(employeeId));
+    if(Array.isArray(projectSiteState.employees)) projectSiteState.employees=projectSiteState.employees.filter(e=>String(e.id)!==String(employeeId));
+    showSuccess('Employee and all related database records permanently deleted. The employee will not appear in Terminated.');
     if(state.page==='siteDetail') await renderProjectSiteDetail($('pageContent'));
     if(state.page==='employees') { await loadEmployees(true); await loadEmployeeSiteCards(); }
     if(state.page==='sites') await refreshProjectSites();
     if(state.page==='employee') navigate('employees');
-  }catch(e){showError(e.message||'Could not delete employee. Run the employee/supervisor deletion migration first.');}
+  }catch(e){showError(e.message||'Permanent deletion failed. Check the employee deletion SQL migration and database foreign keys.');}
 }
 
 async function deleteSupervisor(supervisorId, fullName){
-  if(!confirm(`Delete supervisor account "${fullName}"? Their login will be permanently disabled. Project and employee records will remain unchanged.`)) return;
-  const typed = prompt(`To confirm, type DELETE for ${fullName}:`);
+  if(!confirm(`Permanently delete supervisor "${fullName}"? The supervisor will be removed completely and will NOT appear under Terminated. This cannot be undone.`)) return;
+  const typed = prompt(`Type DELETE to permanently remove ${fullName}:`);
   if(typed !== 'DELETE') { if(typed !== null) showError('Deletion cancelled: confirmation text did not match.'); return; }
   try{
     const {error}=await sb.rpc('rpc_admin_delete_supervisor',{
@@ -3486,9 +3601,9 @@ async function deleteSupervisor(supervisorId, fullName){
       p_supervisor_id:supervisorId
     });
     if(error) throw error;
-    showSuccess('Supervisor account deactivated. Historical records were preserved.');
+    showSuccess('Supervisor permanently deleted. It will not appear in Active, Inactive or Terminated.');
     await refreshProjectSites();
-  }catch(e){showError(e.message||'Could not delete supervisor. Run the employee/supervisor deletion migration first.');}
+  }catch(e){showError(e.message||'Could not permanently delete supervisor. Check the SQL migration and related foreign keys.');}
 }
 
 async function saveEmployeeSiteAssignment(employeeId){
@@ -3541,6 +3656,24 @@ function downloadSiteAssignments(){
   } catch(e){}
   showLogin();
 })();
+
+async function saveSiteSupervisors(siteId){
+  const ids=[...document.querySelectorAll(`.siteSupervisorCheck[data-site="${siteId}"]:checked`)].map(x=>x.value);
+  try{const {error}=await sb.rpc("rpc_admin_set_site_supervisors",{p_organization_id:state.admin.organization_id,p_project_site_id:siteId,p_supervisor_ids:ids});if(error)throw error;showSuccess(`${ids.length} supervisor(s) assigned.`);await refreshProjectSites();}
+  catch(e){showError(e.message||"Could not save assignments. Run the supplied SQL migration.");}
+}
+async function setSupervisorState(supervisorId,action){
+  if(!confirm(`Confirm supervisor account action: ${action}?`))return;
+  try{const {error}=await sb.rpc("rpc_admin_set_supervisor_state",{p_organization_id:state.admin.organization_id,p_supervisor_id:supervisorId,p_action:action});if(error)throw error;showSuccess(`Supervisor status updated: ${action}.`);await refreshProjectSites();}
+  catch(e){showError(e.message||"Could not update supervisor status.");}
+}
+async function deleteProjectSite(siteId,siteName){
+  if(!confirm(`Permanently delete project site "${siteName}"? Reassign employees first.`))return;
+  if(prompt('Type DELETE to permanently delete this project site:')!=="DELETE")return;
+  try{const {error}=await sb.rpc("rpc_admin_delete_project_site",{p_organization_id:state.admin.organization_id,p_project_site_id:siteId});if(error)throw error;showSuccess("Project site permanently deleted.");await refreshProjectSites();}
+  catch(e){showError(e.message||"Could not delete project site. Reassign employees first.");}
+}
+
 </script>
 </body>
 </html>
