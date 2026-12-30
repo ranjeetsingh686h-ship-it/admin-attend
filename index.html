@@ -214,12 +214,15 @@
   .doc-thumb img{width:100%;height:100%;object-fit:cover}
 
 
-  .creator-credit{margin:12px 7px 5px;padding:10px 12px;border:1px solid #DCE7FF;border-radius:13px;background:linear-gradient(135deg,#F1F6FF,#F8FAFF);display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:#64748B;font-size:10px;line-height:1.25}
-  .creator-credit span{font-size:8px;font-weight:850;letter-spacing:.09em;color:#7183A6}
+  .creator-credit{margin:12px 7px 5px;padding:10px 12px;border:1px solid #DCE7FF;border-radius:13px;background:linear-gradient(135deg,#F1F6FF,#F8FAFF);display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#64748B;font-size:10px;line-height:1.25}
+  .creator-credit .creator-label{font-size:10px;color:#64748B}
   .creator-credit strong{font-size:11px;color:#244FAD}
-  .creator-credit a{margin-left:auto;padding:5px 8px;border-radius:8px;background:#E2ECFF;color:#1D4ED8;font-size:10px;font-weight:800;white-space:nowrap}
-  @media(min-width:720px){.creator-credit{margin-top:auto;display:flex;flex-direction:row;justify-content:center;gap:6px}.bottom-nav{overflow-y:auto}.creator-credit a{margin-left:0}}
-  @media(max-width:719px){.creator-credit{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);margin:0;width:max-content;max-width:calc(100vw - 20px);padding:6px 9px;box-shadow:0 5px 18px rgba(30,50,90,.08);background:#fff}.creator-credit span{display:none}.creator-credit strong{font-size:9px}.creator-credit a{font-size:9px;padding:4px 6px}.bottom-nav{overflow:visible}}
+  .creator-actions{display:inline-flex;align-items:center;gap:6px}
+  .creator-actions a{width:29px;height:29px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:#E2ECFF;color:#1D4ED8;text-decoration:none}
+  .creator-actions a:hover{background:#CFE0FF}
+  .creator-actions svg{width:16px;height:16px;display:block}
+  @media(min-width:720px){.creator-credit{margin-top:auto;gap:8px}.bottom-nav{overflow-y:auto}}
+  @media(max-width:719px){.creator-credit{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);margin:0;width:max-content;max-width:calc(100vw - 20px);padding:6px 9px;box-shadow:0 5px 18px rgba(30,50,90,.08);background:#fff}.creator-credit .creator-label{font-size:9px}.creator-credit strong{font-size:9px}.creator-actions a{width:25px;height:25px}.bottom-nav{overflow:visible}}
 
   @media(max-width:719px){
     html,body{font-size:14px}
@@ -688,6 +691,17 @@
     </button>
   </div>
   <div id="pageContent" class="page"></div>
+  <div class="creator-credit" aria-label="Creator credit and contact options">
+    <span class="creator-label">Created by <strong>Taushif</strong> · Contact Taushif</span>
+    <span class="creator-actions">
+      <a href="tel:+916386011663" aria-label="Call Taushif" title="Call Taushif">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.74a16 16 0 0 0 6 6l1.28-1.28a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62A2 2 0 0 1 22 16.92z"/></svg>
+      </a>
+      <a href="mailto:taushifansari98@gmail.com" aria-label="Email Taushif" title="Email Taushif">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+      </a>
+    </span>
+  </div>
   <nav class="bottom-nav" id="bottomNav">
     <button class="nav-item active" data-nav="dashboard" onclick="navigate('dashboard')">
       <div class="nav-icon-bg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></div>
