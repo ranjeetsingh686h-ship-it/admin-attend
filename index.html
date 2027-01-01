@@ -1228,7 +1228,7 @@ async function loadEmployees(reset){
         <div class="emp-avatar">${esc(initials(emp.full_name))}</div>
         <div class="grow">
           <div class="emp-name">${esc(emp.full_name)}${emp.designation?`<span class="emp-desig">${esc(emp.designation)}</span>`:""}</div>
-          <div class="emp-phone">📞 ${esc(emp.phone)}${emp.working_hours_per_day?` · ⏱ ${emp.working_hours_per_day}h/day`:""}</div>
+          <div class="emp-phone">${emp.phone?`<a class="call" href="tel:${String(emp.phone).replace(/[^\d+]/g,"")}" onclick="event.stopPropagation()">Call Now</a>`:""}${emp.working_hours_per_day?` · ⏱ ${emp.working_hours_per_day}h/day`:""}</div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px">
           <span class="pill ${pillCls}">${esc(st)}</span>
@@ -2092,7 +2092,7 @@ async function loadDayAttendance(){
               <div class="emp-avatar" style="width:40px;height:40px;border-radius:12px;font-size:14px">${esc(initials(r.full_name))}</div>
               <div class="grow" style="min-width:0">
                 <div class="name">${esc(r.full_name)}</div>
-                <div class="meta">${esc(r.designation||"")} · ${esc(r.phone||"")}${r.overtime_hours?` · OT ${r.overtime_hours}h`:""}${r.advance_amount?` · Adv ₹${r.advance_amount}`:""}</div>
+                <div class="meta">${esc(r.designation||"")}${r.phone?` · <a class="call" href="tel:${String(r.phone).replace(/[^\d+]/g,"")}">Call Now</a>`:""}${r.overtime_hours?` · OT ${r.overtime_hours}h`:""}${r.advance_amount?` · Adv ₹${r.advance_amount}`:""}</div>
                 ${r.notes?`<div class="meta">${esc(r.notes)}</div>`:""}
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:7px"><span class="status-pill ${pillCls}">${esc(r.status==="UNMARKED"?"Not marked":(r.status||"—"))}</span><button class="btn btn-primary btn-sm" onclick="openAdminDayMarkById('${r.employee_id}')">Mark / Edit</button></div>
@@ -2447,6 +2447,13 @@ async function shareActivePDF() {
   } catch(e) { if(e.name==="AbortError"){if(status)status.textContent="Sharing cancelled.";return;} if(status)status.textContent=e.message||"Could not share PDF."; if(typeof showError==="function")showError(e.message||"Could not share PDF"); }
 }
 
+
+async function addCompanyPdfHeader(doc,title,subtitle=""){
+ const W=doc.internal.pageSize.getWidth(),org=state.org||{};doc.setFillColor(32,61,102);doc.rect(0,0,W,104,"F");let left=40;
+ if(org.logo_url){try{const im=new Image();im.crossOrigin="anonymous";await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=reject;im.src=org.logo_url;});const c=document.createElement("canvas");c.width=im.naturalWidth||120;c.height=im.naturalHeight||120;c.getContext("2d").drawImage(im,0,0);doc.addImage(c.toDataURL("image/png"),"PNG",38,16,55,55);left=104;}catch(e){console.warn("Company logo could not be embedded",e);}}if(left===40){doc.setFillColor(255,255,255);doc.roundedRect(38,16,55,55,8,8,"F");doc.setTextColor(32,61,102);doc.setFont("helvetica","bold");doc.setFontSize(17);doc.text(String(org.name||"WF").trim().split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase()||"WF",65,50,{align:"center"});}
+ doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(17);doc.text(String(org.name||"Workforce"),left,34);doc.setFont("helvetica","normal");doc.setFontSize(8);const details=[org.address,org.phone,org.email,org.website].filter(Boolean).join(" | ");if(details)doc.text(doc.splitTextToSize(details,W-left-45).slice(0,2),left,50);doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text(String(title||"REPORT"),left,84);if(subtitle){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.text(String(subtitle),W-40,84,{align:"right"});}doc.setTextColor(23,32,51);return 122;
+}
+
 /* ============================================================
    DOWNLOADS — day/range attendance (PDF via jsPDF)
    ============================================================ */
@@ -2462,14 +2469,7 @@ async function downloadDayAttendance(){
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const W = doc.internal.pageSize.getWidth();
 
-    doc.setFillColor(32, 61, 102);
-    doc.rect(0, 0, W, 70, "F");
-    doc.setTextColor(255,255,255);
-    doc.setFontSize(16); doc.setFont("helvetica","bold");
-    doc.text("DAILY ATTENDANCE REPORT", 40, 44);
-    doc.setFontSize(10); doc.setFont("helvetica","normal");
-    doc.text(fmtDateFull(state.attendanceDate), W-40, 44, { align: "right" });
-
+    const headerY = await addCompanyPdfHeader(doc,"DAILY ATTENDANCE REPORT",fmtDateFull(state.attendanceDate));
     doc.setTextColor(23,32,51);
     doc.setFontSize(10);
     const rows = records.map(r => [
@@ -2479,14 +2479,22 @@ async function downloadDayAttendance(){
       r.notes || ""
     ]);
     doc.autoTable({
-      startY: 90,
-      head: [["Name","Designation","Phone","Status","OT","Advance","Notes"]],
-      body: rows,
+      startY: headerY,
+      head: [["Worker name","Designation","Attendance"]],
+      body: records.map(r=>[r.full_name||"",r.designation||"",r.status||"Not marked"]),
       styles: { fontSize: 9, cellPadding: 5 },
       headStyles: { fillColor: [32,61,102] },
       margin: { left: 30, right: 30 }
     });
-    doc.save(`attendance-${state.attendanceDate}.pdf`);
+    doc.setFontSize(8);doc.setTextColor(110);doc.text("Computer-generated attendance report",30,doc.internal.pageSize.getHeight()-20);
+    // Add the matching site work report when one exists.
+    try {
+      let wrq=sb.from("work_reports").select("body,project_site_id").eq("organization_id",state.admin.organization_id).eq("report_date",state.attendanceDate);
+      if(state.attendanceSiteId && state.attendanceSiteId!=="all" && state.attendanceSiteId!=="unassigned") wrq=wrq.eq("project_site_id",state.attendanceSiteId);
+      const {data:workReports}=await wrq;
+      if(workReports?.length){ let y=doc.lastAutoTable.finalY+24; if(y>730){doc.addPage();y=50;} doc.setFont("helvetica","bold");doc.setFontSize(12);doc.text("WORK REPORT",30,y);doc.setFont("helvetica","normal");doc.setFontSize(9);let yy=y+17;for(const wr of workReports){const lines=doc.splitTextToSize(String(wr.body||""),W-60);if(yy+lines.length*12>doc.internal.pageSize.getHeight()-35){doc.addPage();yy=45;}doc.text(lines,30,yy);yy+=lines.length*12+12;}}
+    } catch(workErr){console.warn("Work report could not be added to PDF",workErr);}
+    const pdfBlob=doc.output("blob"),pdfUrl=URL.createObjectURL(pdfBlob),pdfLink=document.createElement("a");pdfLink.href=pdfUrl;pdfLink.download=`attendance-${state.attendanceDate}.pdf`;document.body.appendChild(pdfLink);pdfLink.click();pdfLink.remove();setTimeout(()=>URL.revokeObjectURL(pdfUrl),60000);
     showSuccess("Downloaded");
   } catch(e){ showError(e.message || "Could not generate PDF"); }
 }
@@ -2505,14 +2513,7 @@ async function downloadRangeAttendance(){
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const W = doc.internal.pageSize.getWidth();
 
-    doc.setFillColor(32, 61, 102);
-    doc.rect(0, 0, W, 70, "F");
-    doc.setTextColor(255,255,255);
-    doc.setFontSize(16); doc.setFont("helvetica","bold");
-    doc.text("ATTENDANCE REPORT", 40, 44);
-    doc.setFontSize(10); doc.setFont("helvetica","normal");
-    doc.text(`${fmtDateFull(start)} – ${fmtDateFull(end)}`, W-40, 44, { align: "right" });
-
+    const headerY = await addCompanyPdfHeader(doc,"ATTENDANCE REPORT",`${fmtDateFull(start)} – ${fmtDateFull(end)}`);
     doc.setTextColor(23,32,51);
     const rows = records.map(r => [
       fmtDateFull(r.attendance_date), r.full_name, r.status || "—",
@@ -2520,7 +2521,7 @@ async function downloadRangeAttendance(){
       r.advance_amount ? "₹"+Number(r.advance_amount).toFixed(2) : ""
     ]);
     doc.autoTable({
-      startY: 90,
+      startY: headerY,
       head: [["Date","Employee","Status","OT","Advance"]],
       body: rows,
       styles: { fontSize: 9, cellPadding: 4 },
@@ -2833,21 +2834,14 @@ async function downloadAttendanceMonthPDF(empId){
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const W = doc.internal.pageSize.getWidth();
 
-    doc.setFillColor(32, 61, 102);
-    doc.rect(0, 0, W, 70, "F");
-    doc.setTextColor(255,255,255);
-    doc.setFontSize(16); doc.setFont("helvetica","bold");
-    doc.text("ATTENDANCE REPORT", 40, 44);
-    doc.setFontSize(10); doc.setFont("helvetica","normal");
-    doc.text(fmtMonthLabel(state.attendanceMonth), W-40, 44, { align: "right" });
-
+    const headerY = await addCompanyPdfHeader(doc,"EMPLOYEE ATTENDANCE REPORT",fmtMonthLabel(state.attendanceMonth));
     doc.setTextColor(23,32,51);
     doc.setFontSize(11); doc.setFont("helvetica","bold");
-    doc.text("Employee", 40, 100);
+    doc.text("Employee", 40, headerY+18);
     doc.setFont("helvetica","normal"); doc.setFontSize(10);
-    doc.text(`Name: ${emp.full_name}`, 40, 118);
-    doc.text(`Phone: ${emp.phone}`, 40, 132);
-    doc.text(`Designation: ${emp.designation || "—"}`, 40, 146);
+    doc.text(`Name: ${emp.full_name}`, 40, headerY+36);
+    doc.text(`Phone: ${emp.phone}`, 40, headerY+50);
+    doc.text(`Designation: ${emp.designation || "—"}`, 40, headerY+64);
 
     const rowsArr = (rows||[]).map(r => [
       fmtDateFull(r.attendance_date), r.status || "—",
@@ -2856,7 +2850,7 @@ async function downloadAttendanceMonthPDF(empId){
       r.notes || ""
     ]);
     doc.autoTable({
-      startY: 170,
+      startY: headerY+82,
       head: [["Date","Status","OT","Advance","Notes"]],
       body: rowsArr,
       styles: { fontSize: 9, cellPadding: 4 },
